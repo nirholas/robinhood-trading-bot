@@ -50,7 +50,7 @@ const CONFIG_FILE = () => join(dataDir(), 'config.json');
 
 /**
  * Default bot config. Every field is user-editable from the dashboard, the
- * CLI (`rhbot rules set`), or by editing data/config.json directly.
+ * CLI (`rhbot rules enable|disable`), or by editing data/config.json directly.
  *
  * Entry rules evaluate against enriched signal objects. Field reference is in
  * the README ("Signal fields"); comparators: lt, lte, gt, gte, eq, neq, in,

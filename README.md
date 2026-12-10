@@ -1,16 +1,9 @@
 # robinhood-trading-bot
 
-<!-- three.ws:badges -->
-[![GitHub stars](https://img.shields.io/github/stars/nirholas/robinhood-trading-bot?style=flat&logo=github)](https://github.com/nirholas/robinhood-trading-bot/stargazers) [![License](https://img.shields.io/github/license/nirholas/robinhood-trading-bot?style=flat)](https://github.com/nirholas/robinhood-trading-bot/blob/HEAD/LICENSE) [![Last commit](https://img.shields.io/github/last-commit/nirholas/robinhood-trading-bot?style=flat)](https://github.com/nirholas/robinhood-trading-bot/commits) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat)](https://github.com/nirholas/robinhood-trading-bot/pulls) [![AI agent friendly](https://img.shields.io/badge/AI%20agents-AGENTS.md%20%2B%20llms.txt-6d5dfc?style=flat)](https://github.com/nirholas/robinhood-trading-bot/blob/HEAD/AGENTS.md)
-<!-- /three.ws:badges -->
+robinhood-trading-bot is a Node.js trading bot for **[Robinhood Chain](https://docs.robinhood.com/chain/)** (chain ID 4663, an Arbitrum Orbit L2) that buys on rule-based new-pair signals and copy-trades tracked wallets. It runs in paper mode by default, with a web dashboard, a CLI and optional Telegram alerts. Two engines share one position book:
 
-
-Automated trading bot for **[Robinhood Chain](https://docs.robinhood.com/chain/)** (chain ID 4663), the permissionless Arbitrum Orbit L2. Two engines, one position book:
-
-1. **Parameter trading**: watches both of the chain's launchpads, **NOXA** (instant Uniswap v3 listing) and **The Odyssey** (pump.fun-style bonding curve, including graduations), enriches every launch with the data that matters (age, price, market cap, pool liquidity, holder count, top-10 concentration, dev holding, dev buy, curve order flow: buys, sells, unique buyers, volume), and executes your declarative entry rules against it.
+1. **Parameter trading**: watches both of the chain's launchpads, **NOXA** (instant Uniswap v3 listing) and **The Odyssey** (bonding curve, including graduations), enriches every launch with on-chain data (age, price, market cap, pool liquidity, holder count, top-10 concentration, dev holding, dev buy, curve order flow: buys, sells, unique buyers, volume), and executes your declarative entry rules against it.
 2. **Copy trading**: tracks any set of Robinhood Chain wallets, detects every swap they make (Uniswap in WETH, USDG, or native ETH, plus Odyssey bonding-curve trades), and mirrors their buys and sells with your sizing policy.
-
-Comes with a **web dashboard** (live SSE feed, positions, wallets, rules editor, manual orders), a **CLI**, and an optional **Telegram** bridge for alerts and remote commands.
 
 **Paper mode is the default** and simulates fills at real quoted prices (QuoterV2 for pooled tokens, live curve prices for bonding-curve tokens). Live trading is triple-gated. Nothing signs a transaction until you explicitly turn it on.
 
@@ -27,7 +20,7 @@ npx rhbot start
 
 The bot connects to the public chain RPC, prints a dashboard URL with an auth token (e.g. `http://127.0.0.1:8788/?token=...`), and starts scanning. Open the dashboard, add a wallet to track, enable a rule, watch the live feed. No wallet or key needed for paper mode.
 
-Requires Node.js >= 22.5 (uses the built-in `node:sqlite`).
+Requires Node.js 22.20 or newer in the 22 line, or 24.5 or newer (see `engines` in `package.json`). State is stored with the built-in `node:sqlite`, so there is no database to install.
 
 ## Going live
 
@@ -45,6 +38,13 @@ SLIPPAGE_BPS=300
 All three gates (`MODE=live`, `LIVE_TRADING=1`, the key) must hold or the bot stays in paper mode and says so. Live swaps go through Uniswap v3 `SwapRouter02` with slippage-bounded calldata (quote, approve, execute, receipt). Use a wallet sized to what you are willing to lose; most new launches go to zero.
 
 Tokens still on the Odyssey bonding curve have no pool yet: they are fully tradeable in paper mode and surfaced as signals in live mode until they graduate, at which point the graduation itself is a signal you can act on.
+
+## What the bot does with funds and keys
+
+- **Paper mode (default, the dry run).** No key is read into a signer and no transaction is built. Fills are simulated against live quotes with a simulated USD balance (`PAPER_STARTING_USD`, default 1000). There is no separate dry-run flag: paper mode is what runs unless all three live gates hold.
+- **Live mode.** The only on-chain action the code takes is a Uniswap v3 swap through `hoodchain`'s `executeSwap`: buys swap WETH from your trading wallet into the token, sells swap the token back into WETH. The code contains no transfer, withdrawal or bridge call. The size of each buy is the rule's `quoteUsd` (or the copy-trade sizing), bounded by the risk caps and the `SLIPPAGE_BPS` limit.
+- **Credentials.** The one wallet credential is `ROBINHOOD_CHAIN_PRIVATE_KEY`, read only when live mode is on. No Robinhood account or API key is used. Optional: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` for alerts, `DASH_TOKEN` to pin the dashboard and API auth token, `ROBINHOOD_CHAIN_RPC_URL` for a custom RPC. `.env.example` lists every variable.
+- **Kill switches.** A global pause (dashboard button, `rhbot pause`, `/pause` on Telegram) blocks all new entries, and the risk caps apply to every buy from rules, copy trading and manual orders.
 
 ## How it works
 
@@ -161,11 +161,44 @@ Set `TELEGRAM_BOT_TOKEN` (from @BotFather). The first chat that messages the bot
 
 ## Notes and limits
 
-- **Stock Tokens are not traded.** Robinhood Chain also hosts tokenized equities; they are legally restricted instruments and this bot does not buy them (the underlying SDK gates their acquisition behind an explicit eligibility flag this bot never sets).
 - Launch discovery reads Blockscout's log API because the chain's public RPC silently caps `eth_getLogs` ranges; decoding happens locally against the SDK's event ABIs.
 - The launchpads are low-frequency compared to Solana launchpads: quiet hours with zero launches are normal and the feed shows scanner passes either way.
 - USD conversion uses the live WETH -> USDG pool rate, not an external price feed.
 - This is not financial advice, and a trading bot can lose money quickly. Start in paper mode, use small caps, use a burner wallet, keep the kill switches close.
+
+## FAQ
+
+### Is robinhood-trading-bot a Robinhood app, and does it need a Robinhood account?
+
+No. It is an independent open-source bot for Robinhood Chain, the public EVM L2. It talks to the chain RPC and Blockscout and signs with your own wallet key in live mode. No Robinhood account or API key is involved.
+
+### Does it trade with real money by default?
+
+No. `MODE` defaults to `paper`. Live trading needs `MODE=live`, `LIVE_TRADING=1` and `ROBINHOOD_CHAIN_PRIVATE_KEY` together. If any of the three is missing the bot logs why and stays in paper mode.
+
+### Which launchpads and venues does it watch?
+
+NOXA and The Odyssey for new launches and graduations. Swaps execute on Uniswap v3 (`SwapRouter02`). Tokens still on an Odyssey bonding curve can be paper-traded, but in live mode they are only surfaced as signals until a pool exists.
+
+### How do I copy trade a wallet?
+
+Run `npx rhbot wallets add 0x... label` or add it in the dashboard. Buys are sized by your `fixed` or `proportional` policy, capped by `maxUsd`, and sells mirror the same fraction the tracked wallet sold. Only activity after you add the wallet is mirrored.
+
+### Can I write my own entry rules?
+
+Yes. Rules are JSON with comparators (`lt`, `lte`, `gt`, `gte`, `eq`, `neq`, `in`, `exists`) over the signal fields listed above, editable in the dashboard, with `rhbot rules`, or in `data/config.json`. A condition on a field that could not be populated fails closed.
+
+### Where is my data stored, and who can reach the dashboard?
+
+Signals, trades, positions and events are in SQLite at `data/rhbot.db` (override with `RHBOT_DATA_DIR`). The dashboard and API bind to `127.0.0.1` and require a token, sent as a Bearer header or `?token=`.
+
+### Which Node.js version do I need?
+
+Node.js `^22.20.0 || >=24.5.0`. The bot uses the built-in `node:sqlite`.
+
+### Can I use it as a Claude Code plugin?
+
+Yes. `plugins/rhbot` packages the CLI as a Claude Code plugin with a skill that runs the bot in paper mode. See `.claude-plugin/marketplace.json`.
 
 ## Development
 

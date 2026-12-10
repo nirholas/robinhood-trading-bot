@@ -12,14 +12,17 @@ Automated Robinhood Crypto trading bot: rule-based entries on new pair launches 
 
 ## Repository layout
 
-- `bin/`
-- `src/`
-- `test/`
-- `README.md`
-- `LICENSE`
-- `package.json`
+- `bin/rhbot.js`: the `rhbot` CLI (start, status, wallets, rules, trades, signals, pause, resume, keygen).
+- `src/bot.js`: orchestrator that owns the store, chain client, market, trader, scanner, copy tracker, risk manager, web server and Telegram bridge.
+- `src/chain/`: `hood.js` (Robinhood Chain client on `hoodchain` and `viem`), `market.js` (prices, metadata), `trader.js` (paper and live execution).
+- `src/signals/`: `newpairs.js` (NOXA and Odyssey launch scanner and enrichment), `rules.js` (declarative rule engine).
+- `src/copytrade/`: `tracker.js` (wallet swap detection) and `mirror.js` (sizing and mirroring).
+- `src/risk.js`: entry caps and exit monitor. `src/store.js`: SQLite via `node:sqlite`. `src/config.js`: env and `data/config.json`.
+- `src/web/`: dashboard server and `public/index.html`. `src/telegram.js`: alerts and commands.
+- `plugins/rhbot/` and `.claude-plugin/`: Claude Code plugin that runs the bot in paper mode.
+- `test/`: `node --test` suites for risk gates, rule engine and swap classification.
 
-Tests live in `test/`. Add or update a test next to the code you change.
+Plain ES modules, no build step. Node.js `^22.20.0 || >=24.5.0` (see `engines`).
 
 ## Setup
 
@@ -31,10 +34,18 @@ npm install
 
 | Task | Command |
 |---|---|
-| start | `npm start` |
+| run the bot (paper mode) | `npm start` or `npx rhbot start` |
 | test | `npm test` |
 
-Run the test and lint commands above before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
+`test/tracker.test.js` imports `hoodchain`, so run `npm install` before `npm test`.
+
+## Rules for changes
+
+- Paper mode must stay the default. Live trading requires `MODE=live`, `LIVE_TRADING=1` and `ROBINHOOD_CHAIN_PRIVATE_KEY` together (`src/chain/trader.js`, `src/chain/hood.js`). Do not weaken that gate, and never attach a signer when live mode is off.
+- Risk caps in `src/risk.js` apply to every buy from rules, copy trading and manual orders. New entry paths must go through `Risk.checkBuy`.
+- A rule condition on a field the enrichment could not populate must fail closed.
+- Never run live trades from tests or scripts, and never put a private key in the repo, a test or a log line.
+- Add a test beside the code you change, and update the README when commands, env vars or config fields change.
 
 ## Conventions
 
