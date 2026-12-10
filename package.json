@@ -42,6 +42,6 @@
   },
   "dependencies": {
     "hoodchain": "^0.1.1",
-    "viem": "^2.21.0"
+    "viem": "^2.58.10"
   }
 }
